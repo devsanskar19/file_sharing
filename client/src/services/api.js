@@ -3,7 +3,7 @@ import axios from 'axios';
 
 // Backend URL
 
-const API_URL = "http://localhost:8000";
+const API_URL = "https://file-sharing-server-9k4m.onrender.com";
 
 
 // ==========================================
