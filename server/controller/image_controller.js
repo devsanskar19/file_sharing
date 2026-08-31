@@ -1,29 +1,43 @@
 import multer from 'multer';
-import fs from 'fs';
-import path from 'path';
+import mongoose from 'mongoose';
 import File from '../models/file.js';
 
 
 // ==========================================
-// MULTER STORAGE
+// MULTER
 // ==========================================
 
-const storage = multer.diskStorage({
-
-    destination: (req, file, cb) => {
-        cb(null, 'uploads/');
-    },
-
-    filename: (req, file, cb) => {
-        cb(null, Date.now() + '-' + file.originalname);
-    }
-
-});
-
+// Store uploaded file temporarily in memory.
+// It will then be saved directly to MongoDB GridFS.
+const storage = multer.memoryStorage();
 
 export const upload = multer({
     storage: storage
 });
+
+
+// ==========================================
+// GRIDFS BUCKET
+// ==========================================
+
+const getBucket = () => {
+
+    if (mongoose.connection.readyState !== 1) {
+
+        throw new Error(
+            'MongoDB connection is not ready'
+        );
+
+    }
+
+    return new mongoose.mongo.GridFSBucket(
+        mongoose.connection.db,
+        {
+            bucketName: 'uploads'
+        }
+    );
+
+};
 
 
 // ==========================================
@@ -35,7 +49,6 @@ export const uploadImage = async (req, res) => {
     try {
 
         console.log("UPLOAD CONTROLLER HIT");
-        console.log("FILE:", req.file);
 
         if (!req.file) {
 
@@ -45,42 +58,151 @@ export const uploadImage = async (req, res) => {
 
         }
 
-        const file = await File.create({
+        const bucket = getBucket();
 
-            filename: req.file.filename,
 
-            originalName: req.file.originalname,
+        // Create GridFS upload stream
+        const uploadStream = bucket.openUploadStream(
+            req.file.originalname,
+            {
+                contentType: req.file.mimetype,
+                metadata: {
+                    originalName: req.file.originalname
+                }
+            }
+        );
 
-            path: req.file.path,
 
-            size: req.file.size,
+        uploadStream.end(req.file.buffer);
 
-            mimeType: req.file.mimetype
 
-        });
+        uploadStream.on(
+            'error',
+            async (error) => {
 
-        console.log("FILE SAVED TO MONGODB:", file);
+                console.error(
+                    "GridFS upload error:",
+                    error
+                );
 
-        return res.status(201).json({
+                return res.status(500).json({
 
-            message: "File uploaded successfully",
+                    message:
+                        "Error uploading file",
 
-            file: file
+                    error:
+                        error.message
 
-        });
+                });
+
+            }
+        );
+
+
+        uploadStream.on(
+            'finish',
+            async () => {
+
+                try {
+
+                    console.log(
+                        "FILE SAVED TO GRIDFS:",
+                        uploadStream.id
+                    );
+
+
+                    // Save file information in MongoDB
+                    const file = await File.create({
+
+                        filename:
+                            req.file.originalname,
+
+                        originalName:
+                            req.file.originalname,
+
+                        gridFsId:
+                            uploadStream.id,
+
+                        size:
+                            req.file.size,
+
+                        mimeType:
+                            req.file.mimetype
+
+                    });
+
+
+                    console.log(
+                        "FILE INFORMATION SAVED:",
+                        file
+                    );
+
+
+                    return res.status(201).json({
+
+                        message:
+                            "File uploaded successfully",
+
+                        file:
+                            file
+
+                    });
+
+                } catch (error) {
+
+                    console.error(
+                        "Error saving file information:",
+                        error
+                    );
+
+
+                    // Remove GridFS file if metadata
+                    // could not be saved
+                    try {
+
+                        await bucket.delete(
+                            uploadStream.id
+                        );
+
+                    } catch (deleteError) {
+
+                        console.error(
+                            "Error deleting GridFS file:",
+                            deleteError
+                        );
+
+                    }
+
+
+                    return res.status(500).json({
+
+                        message:
+                            "Error saving file information",
+
+                        error:
+                            error.message
+
+                    });
+
+                }
+
+            }
+        );
 
     } catch (error) {
 
         console.error(
-            "Error saving file:",
+            "Error uploading file:",
             error
         );
 
         return res.status(500).json({
 
-            message: "Error saving file information",
+            message:
+                "Error uploading file",
 
-            error: error.message
+            error:
+                error.message
 
         });
 
@@ -99,9 +221,12 @@ export const getFiles = async (req, res) => {
 
         const files = await File
             .find()
-            .sort({ createdAt: -1 });
+            .sort({
+                createdAt: -1
+            });
 
-        res.status(200).json(files);
+
+        return res.status(200).json(files);
 
     } catch (error) {
 
@@ -110,9 +235,10 @@ export const getFiles = async (req, res) => {
             error
         );
 
-        res.status(500).json({
+        return res.status(500).json({
 
-            message: "Error while getting files"
+            message:
+                "Error while getting files"
 
         });
 
@@ -133,20 +259,64 @@ export const downloadFile = async (req, res) => {
             req.params.id
         );
 
+
         if (!file) {
 
             return res.status(404).json({
 
-                message: "File not found"
+                message:
+                    "File not found"
 
             });
 
         }
 
-        res.download(
-            file.path,
-            file.originalName
+
+        const bucket = getBucket();
+
+
+        // Set download headers
+        res.setHeader(
+            'Content-Type',
+            file.mimeType
         );
+
+        res.setHeader(
+            'Content-Disposition',
+            `attachment; filename="${encodeURIComponent(file.originalName)}"`
+        );
+
+
+        const downloadStream = bucket.openDownloadStream(
+            file.gridFsId
+        );
+
+
+        downloadStream.on(
+            'error',
+            (error) => {
+
+                console.error(
+                    "GridFS download error:",
+                    error
+                );
+
+                if (!res.headersSent) {
+
+                    res.status(404).json({
+
+                        message:
+                            "Physical file not found"
+
+                    });
+
+                }
+
+            }
+        );
+
+
+        downloadStream.pipe(res);
 
     } catch (error) {
 
@@ -155,9 +325,13 @@ export const downloadFile = async (req, res) => {
             error
         );
 
-        res.status(500).json({
+        return res.status(500).json({
 
-            message: "Error downloading file"
+            message:
+                "Error downloading file",
+
+            error:
+                error.message
 
         });
 
@@ -178,19 +352,20 @@ export const previewFile = async (req, res) => {
             req.params.id
         );
 
+
         if (!file) {
 
             return res.status(404).json({
 
-                message: "File not found"
+                message:
+                    "File not found"
 
             });
 
         }
 
 
-        // Only allow browser-previewable files
-
+        // Browser-previewable file types
         const previewableTypes = [
 
             'image/jpeg',
@@ -202,9 +377,11 @@ export const previewFile = async (req, res) => {
         ];
 
 
-        if (!previewableTypes.includes(
-            file.mimeType
-        )) {
+        if (
+            !previewableTypes.includes(
+                file.mimeType
+            )
+        ) {
 
             return res.status(400).json({
 
@@ -216,30 +393,14 @@ export const previewFile = async (req, res) => {
         }
 
 
-        const filePath = path.resolve(
-            file.path
-        );
+        const bucket = getBucket();
 
 
-        if (!fs.existsSync(filePath)) {
-
-            return res.status(404).json({
-
-                message:
-                    "Physical file not found"
-
-            });
-
-        }
-
-
+        // Tell browser to display the file
         res.setHeader(
             'Content-Type',
             file.mimeType
         );
-
-
-        // Tell browser to display instead of download
 
         res.setHeader(
             'Content-Disposition',
@@ -247,7 +408,36 @@ export const previewFile = async (req, res) => {
         );
 
 
-        res.sendFile(filePath);
+        const previewStream = bucket.openDownloadStream(
+            file.gridFsId
+        );
+
+
+        previewStream.on(
+            'error',
+            (error) => {
+
+                console.error(
+                    "GridFS preview error:",
+                    error
+                );
+
+                if (!res.headersSent) {
+
+                    res.status(404).json({
+
+                        message:
+                            "Physical file not found"
+
+                    });
+
+                }
+
+            }
+        );
+
+
+        previewStream.pipe(res);
 
     } catch (error) {
 
@@ -256,10 +446,13 @@ export const previewFile = async (req, res) => {
             error
         );
 
-        res.status(500).json({
+        return res.status(500).json({
 
             message:
-                "Error previewing file"
+                "Error previewing file",
+
+            error:
+                error.message
 
         });
 
@@ -280,41 +473,52 @@ export const deleteFile = async (req, res) => {
             req.params.id
         );
 
+
         if (!file) {
 
             return res.status(404).json({
 
-                message: "File not found"
+                message:
+                    "File not found"
 
             });
 
         }
 
 
-        const filePath = path.resolve(
-            file.path
-        );
+        const bucket = getBucket();
 
 
-        if (fs.existsSync(filePath)) {
+        // Delete actual file from GridFS
+        try {
 
-            fs.unlinkSync(filePath);
+            await bucket.delete(
+                file.gridFsId
+            );
 
             console.log(
-                "Physical file deleted:",
-                filePath
+                "FILE DELETED FROM GRIDFS:",
+                file.gridFsId
+            );
+
+        } catch (gridFsError) {
+
+            console.error(
+                "GridFS delete error:",
+                gridFsError
             );
 
         }
 
 
+        // Delete metadata from MongoDB
         await File.findByIdAndDelete(
             req.params.id
         );
 
 
         console.log(
-            "File deleted from MongoDB:",
+            "FILE METADATA DELETED:",
             req.params.id
         );
 
@@ -338,7 +542,8 @@ export const deleteFile = async (req, res) => {
             message:
                 "Error deleting file",
 
-            error: error.message
+            error:
+                error.message
 
         });
 

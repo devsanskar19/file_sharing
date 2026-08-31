@@ -17,11 +17,40 @@ app.use(cors());
 
 app.use(express.json());
 
-connectDB();
-
 app.use('/', router);
+
+
+// ==========================================
+// START SERVER
+// ==========================================
+
 const PORT = process.env.PORT || 8000;
 
-app.listen(PORT, () => {
-    console.log(`Server is running on port ${PORT}`);
-});
+const startServer = async () => {
+
+    try {
+
+        await connectDB();
+
+        app.listen(PORT, '0.0.0.0', () => {
+
+            console.log(
+                `Server is running on port ${PORT}`
+            );
+
+        });
+
+    } catch (error) {
+
+        console.error(
+            'Server startup failed:',
+            error
+        );
+
+        process.exit(1);
+
+    }
+
+};
+
+startServer();

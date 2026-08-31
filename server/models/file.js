@@ -11,8 +11,8 @@ const fileSchema = new mongoose.Schema({
         required: true
     },
 
-    path: {
-        type: String,
+    gridFsId: {
+        type: mongoose.Schema.Types.ObjectId,
         required: true
     },
 

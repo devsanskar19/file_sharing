@@ -440,30 +440,30 @@ function Home() {
                                             file.mimeType
                                         ) && (
 
-                                            <a
-                                                href={
-                                                    `http://localhost:8000/preview/${file._id}`
-                                                }
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                            >
-
-                                                <button
-                                                    className="action-button preview-button"
+                                                <a
+                                                    href={
+                                                        `https://file-sharing-server-9k4m.onrender.com/preview/${file._id}`
+                                                    }
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
                                                 >
-                                                    Preview
-                                                </button>
 
-                                            </a>
+                                                    <button
+                                                        className="action-button preview-button"
+                                                    >
+                                                        Preview
+                                                    </button>
 
-                                        )}
+                                                </a>
+
+                                            )}
 
 
                                         {/* DOWNLOAD */}
 
                                         <a
                                             href={
-                                                `http://localhost:8000/download/${file._id}`
+                                                `https://file-sharing-server-9k4m.onrender.com/download/${file._id}`
                                             }
                                         >
 
@@ -488,7 +488,7 @@ function Home() {
                                         >
 
                                             {copiedId ===
-                                            file._id
+                                                file._id
                                                 ? "✓ Copied"
                                                 : "Share"}
 
