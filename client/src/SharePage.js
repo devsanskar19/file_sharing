@@ -28,7 +28,7 @@ function SharePage() {
                 setLoading(true);
 
                 const response = await fetch(
-                    'http://localhost:8000/files'
+                    'https://file-sharing-server-9k4m.onrender.com/files'
                 );
 
 
@@ -364,7 +364,7 @@ function SharePage() {
 
                 <a
                     href={
-                        `http://localhost:8000/download/${file._id}`
+                        `https://file-sharing-server-9k4m.onrender.com/download/${file._id}`
                     }
                     className="download-button"
                 >
